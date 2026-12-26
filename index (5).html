@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nada Pelabuhan</title>
+<style>
+:root{--bg:#101828;--paper:#F5ECD7;--gold:#D4A24C;--red:#B84A39}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% -10%,#33416a,var(--bg) 55%) var(--bg);color:var(--paper);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top,0) 12px calc(24px + env(safe-area-inset-bottom,0px))}
+header,main{max-width:640px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:4px dotted var(--gold)}
+h1{margin:0;font:italic 700 1.6rem Georgia,serif;color:var(--gold)}
+h2,h3{font-family:Georgia,serif;margin:0 0 8px;line-height:1.25}
+.card{background:var(--paper);color:var(--bg);border-radius:12px 12px 4px 4px;border-top:5px solid var(--gold);padding:14px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+button,select{width:100%;min-height:52px;border-radius:10px;padding:10px;font:600 1rem system-ui,sans-serif}
+button{background:var(--red);color:#fff;border:2px solid transparent;cursor:pointer;touch-action:manipulation}
+button.alt{background:var(--bg);color:var(--paper);border-color:var(--gold)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+header button{width:auto;min-height:44px}
+.pick{text-align:left;background:var(--paper);color:var(--bg);font-weight:400}
+.pick.on{border-color:var(--red);box-shadow:0 0 0 3px var(--red)}
+.bar{height:8px;background:#d5c7a5;border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--red)}
+.lamps{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-bottom:14px}
+.lamps i{aspect-ratio:1;border-radius:50%;background:#c9bb98}
+.lamps .now{background:var(--gold);box-shadow:0 0 12px 4px var(--gold)}
+.lamps .good{background:#2f7d5b}.lamps .ok{background:#8a6412}.lamps .bad{background:var(--red)}
+#big{width:120px;height:120px;margin:16px auto;border-radius:50%;background:#c9bb98;border:8px solid #7d6430;display:grid;place-items:center;font:700 2.6rem Georgia,serif}
+#big.flash{background:#ffd57a;box-shadow:0 0 34px 10px var(--gold)}
+#tap{min-height:130px;font-size:1.6rem;margin-bottom:8px;user-select:none;-webkit-user-select:none}
+</style>
+</head>
+<body>
+<header><h1>Nada Pelabuhan</h1><button class="alt" data-a="bisu">🔊 Suara</button></header>
+<main id="app"></main>
+<script>
+"use strict";
+/* ===== DATA (bisa diganti dengan data Gemini) ===== */
+const trig=(c,m,p)=>({chance_per_gig:c,max_events:m,pool:p.map(n=>"evt_"+String(n).padStart(2,"0"))});
+const stage=(id,name,u,base,bonus,cost,t)=>({id,name,unlock_reputation:u,base_payout_km:base,bonus_per_difficulty_km:bonus,energy_cost:cost,event_trigger:t});
+const SONGS=[
+["Lampu Kuning Dermaga Tiga","Pelan",1],["Angin Kopi di Atas Tongkang","Sedang",2],["Bossa Rindu Menjelang Fajar","Sedang",3],
+["Swing Papan Kayu Basah","Cepat",4],["Mercusuar di Tengah Badai","Pelan",4],["Ekspres Marinda Malam Ini","Cepat",5]
+].map(([title,tempo,difficulty],i)=>({id:"song_0"+(i+1),title,tempo,difficulty}));
+const STAGES=[
+stage("rt","Panggung Lapangan RT",0,40,10,15,trig(.45,1,[2,5,6,8,10])),
+stage("kondangan","Panggung Kondangan",20,85,15,20,trig(.55,1,[1,3,6,9,10])),
+stage("kafe_pelabuhan","Kafe Pelabuhan",50,150,25,22,trig(.6,2,[3,5,7,8,9])),
+stage("festival_antar_kabupaten","Festival Antar Kabupaten",100,280,40,28,trig(.65,2,[2,3,6,7,10])),
+stage("perhelatan_jazz_antarnegara","Perhelatan Jazz Antarnegara",180,500,60,35,trig(.7,2,[1,4,7,9,10]))
+];
+const EVENTS={
+evt_01:{t:"Hidangan hajatan melimpah, band makan kenyang. Energi +10.",en:10},
+evt_02:{t:"Hujan turun, penonton merapat di bawah tenda. Kualitas −5, Harmoni +3.",q:-5,har:3},
+evt_03:{t:"Tamu minta lagu tambahan sambil menyawer. +35 KM, Energi −5.",km:35,en:-5},
+evt_04:{t:"Radio lokal merekam penampilan kalian. Reputasi +15.",rep:15},
+evt_05:{t:"Listrik padam, kalian lanjut akustik. Kualitas −6, Reputasi +8.",q:-6,rep:8},
+evt_06:{t:"Anak-anak kampung menari di depan panggung. Harmoni +4.",har:4},
+evt_07:{t:"Maestro tua memberi saran di belakang panggung. Harmoni +5.",har:5},
+evt_08:{t:"Senar putus di tengah lagu. Kualitas −8.",q:-8},
+evt_09:{t:"Tuan rumah sangat puas. Bonus +50 KM.",km:50},
+evt_10:{t:"Peluit kapal berbunyi pas jeda, solo kalian menjawabnya! Kualitas +8.",q:8}
+};
+const COMMENTS={
+top:["Merinding! Seluruh pelabuhan seperti berhenti untuk mendengar.","Satu lagu lagi!","Swing-nya sampai ke ujung dermaga!"],
+mid:["Enak buat teman ngopi.","Lumayan, kaki saya ikut goyang.","Akornya manis, temponya sesekali berlari."],
+low:["Masih pemanasan, ya?","Semangat, minggu depan pasti lebih kompak!","Bas dan drumnya seperti beda dermaga."]
+};
+const M=[
+["🎷","Arman Sjahril","Saksofon Tenor",[9,7,8,6],"Melodi hangat penuh perasaan","Kualitas +5 di lagu Pelan"],
+["🎹","Nadia Kirana","Piano Akustik",[7,9,7,8],"Harmoni rapi, penyeimbang tempo","Latihan +2 Harmoni, ketukan lebih longgar"],
+["🎻","Bagas Tirtayasa","Kontrabas",[6,8,6,9],"Fondasi ritme kuat, hemat energi","Energi manggung −4"],
+["🥁","Rima Darmawan","Drum & Sikat",[7,8,7,9],"Swing lincah, penyemangat penonton","Bayaran +10%"],
+["🎺","Dito Mahendra","Terompet",[9,6,9,6],"Solo tajam pendongkrak reputasi","Reputasi +15%"]
+].map(([i,n,a,s,g,p])=>({i,n,a,s,g,p}));
+const MISSIONS=[
+["Latihan & Syukuran RT 04 Kampung Dermaga",25,0,120,60,45],
+["Latihan Khusus & Kondangan Keluarga Pak Lurah",40,60,280,110,48],
+["Malam Akustik Kafe Mercusuar",55,170,500,160,52],
+["Panggung Utama Festival Jazz Antar Kabupaten Teluk Marinda",70,330,950,250,55],
+["Marinda International Jazz Gala",85,580,0,0,60]
+].map(([n,h,r,km,rep,min])=>({n,h,r,km,rep,min}));
+const GEAR=[["senar","Senar baru",60,"Kualitas +4 selama 5 manggung"],["reed","Reed saksofon",45,"Kualitas +3 selama 5 manggung"],["mic","Mikrofon panggung",200,"Permanen, bayaran +15%"]];
+
+/* ===== STATE ===== */
+const KEY="nadaPelabuhan_v1", app=document.getElementById("app");
+let S, pick=[], note="", G=null, onTap=null;
+const rnd=n=>Math.floor(Math.random()*n), clamp=(v,a,b)=>Math.min(b,Math.max(a,Math.round(v)));
+const has=i=>S.band.includes(i);
+const avg=k=>(M[S.band[0]].s[k]*2+M[S.band[1]].s[k]+M[S.band[2]].s[k])/4;
+const costOf=s=>s.energy_cost-(has(2)?4:0);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+const fix=()=>{S.km=Math.max(0,Math.round(S.km));S.rep=clamp(S.rep,0,1000);S.en=clamp(S.en,0,100);S.har=clamp(S.har,0,100)};
+const view=h=>{app.innerHTML=h;scrollTo(0,0)};
+const card=h=>`<div class="card">${h}</div>`;
+const btn=(a,label,o="")=>`<button data-a="${a}" ${o}>${label}</button>`;
+const bar=v=>`<div class="bar"><i style="width:${v}%"></i></div>`;
+
+/* ===== SUARA ===== */
+let ac, out, noise, muted=false;
+function bus(){if(out)out.disconnect();out=ac.createGain();out.gain.value=muted?0:1;out.connect(ac.destination)}
+function audio(){
+  const C=window.AudioContext||window.webkitAudioContext;
+  if(!C)return false;
+  if(!ac){ac=new C();bus();noise=ac.createBuffer(1,ac.sampleRate*.1,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+  if(ac.state!=="running")ac.resume();
+  return true;
+}
+function tone(f,t,d,type,v){
+  const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;
+  g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(v,t+.01);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g);g.connect(out);o.start(t);o.stop(t+d+.02);
+}
+function hat(t,v){
+  const n=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();n.buffer=noise;f.type="highpass";f.frequency.value=7000;
+  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);n.connect(f);f.connect(g);g.connect(out);n.start(t);
+}
+function groove(n,b){
+  if(!audio())return;bus();
+  const bass=[73.4,87.3,98,103.8,98,123.5,73.4,69.3], chords=[[349.2,440,523.3,659.3],[349.2,493.9,659.3,440]], t0=ac.currentTime+.2;
+  for(let i=0;i<n;i++){
+    const t=t0+i*b;tone(bass[i%8],t,b*.9,"triangle",.4);hat(t,.15);
+    if(i%2){hat(t+b*2/3,.09);chords[(i>>2)%2].forEach(f=>tone(f,t,b*.5,"sine",.06))}
+  }
+}
+
+/* ===== LAYAR ===== */
+function title(){
+  view(card(`<h2>Pelabuhan Rindu, Republik Marinda</h2><p>Bentuk trio, asah harmoni, dan jadilah Bintang Jazz.</p><div class="grid">${btn("lanjut","Lanjutkan",load()?"":"disabled")}${btn("baru","Mulai Baru",'class="alt"')}</div>`));
+}
+function pickScreen(){
+  view(card("<h3>Pilih trio</h3>Pilihan pertama jadi pemimpin (statistiknya dihitung ganda), lalu pilih 2 rekan.")+
+  `<div class="grid">${M.map((m,i)=>{const p=pick.indexOf(i);return btn("pilih",`${p===0?"👑 Pemimpin<br>":p>0?"✅ Rekan<br>":""}<b>${m.i} ${m.n}</b><br>${m.a}<br><small>Improvisasi ${m.s[0]}, Teknik ${m.s[1]}<br>Karisma ${m.s[2]}, Stamina ${m.s[3]}<br><em>${m.g}</em><br>Bonus: ${m.p}</small>`,`class="pick ${p>=0?"on":""}" data-v="${i}"`)}).join("")}</div><p>${btn("bentuk",`Bentuk Trio (${pick.length}/3)`,pick.length===3?"":"disabled")}</p>`);
+}
+function home(){
+  if(S.done)return ending();
+  const m=MISSIONS[S.mission], tek=(avg(1)+S.tek).toFixed(1);
+  view((note?card(note):"")+
+  card(`<h3>Minggu ${S.week}</h3><div class="grid"><div>💰 <b>${S.km}</b> KM</div><div>⭐ Reputasi <b>${S.rep}</b>/1000</div><div>⚡ Energi ${S.en}${bar(S.en)}</div><div>🤝 Harmoni ${S.har}${bar(S.har)}</div></div><p><small>${S.band.map((i,n)=>(n?"":"👑 ")+M[i].i+" "+M[i].n).join("<br>")}<br>Teknik band ${tek}</small></p>`)+
+  card(`<b>Misi ${S.mission+1}/5: ${m.n}</b><br>Target Harmoni ${m.h}, Reputasi ${m.r}`)+
+  `<div class="grid">${btn("latih","🎼 Latihan (20 KM)",S.km>=20&&S.en>=15?"":"disabled")}${btn("santai","☕ Latihan santai (gratis)",'class="alt"')}${btn("rehat","😴 Istirahat")}${btn("job","🎤 Cari Job/Misi")}${btn("toko","🛒 Beli Peralatan")}${btn("menu","Menu",'class="alt"')}</div>`);
+  note="";
+}
+function week(msg){note=msg;S.week++;fix();save();home()}
+function ending(){
+  const q=S.gigs?Math.round(S.qsum/S.gigs):0, score=Math.max(0,S.rep*5+S.har*10+Math.round(S.earned/5)+q*20-S.week*5);
+  view(card(`<div style="text-align:center"><div style="font-size:3.5rem">🏆</div><h2>Bintang Jazz Republik Marinda</h2><p>Marinda International Jazz Gala berdiri memberi tepuk tangan.</p><p>Total pendapatan: <b>${S.earned} KM</b><br>Jumlah manggung: <b>${S.gigs}</b><br>Rata-rata kualitas: <b>${q}</b><br>Lama karier: <b>${S.week-1} minggu</b></p><p>${S.band.map(i=>M[i].i+" "+M[i].n).join("<br>")}</p><h3>Skor akhir: ${score}</h3>${btn("ulang","Main Ulang")}</div>`));
+}
+
+/* ===== MANGGUNG ===== */
+function finish(rhythm){
+  const {type,song}=G, misi=type==="m", ronda=type==="r";
+  const st=STAGES[misi?S.mission:ronda?0:+type], d=song.difficulty;
+  let q=rhythm*.5+S.har*.2+(avg(0)+avg(1)+S.tek+avg(2))-(d-1)*3+(S.senar>0?4:0)+(S.reed>0?3:0)+(has(0)&&song.tempo==="Pelan"?5:0)-(S.en<30?8:0);
+  S.senar=Math.max(0,S.senar-1);S.reed=Math.max(0,S.reed-1);
+  S.en=Math.max(0,S.en-(ronda?5:costOf(st)));
+  const ev=[];
+  if(!ronda){const T=st.event_trigger,pool=[...T.pool];for(let i=0;i<T.max_events;i++)if(Math.random()<T.chance_per_gig/(i+1))ev.push(EVENTS[pool.splice(rnd(pool.length),1)[0]])}
+  let xk=0,xr=0;
+  ev.forEach(e=>{q+=e.q||0;xk+=e.km||0;xr+=e.rep||0;S.en+=e.en||0;S.har+=e.har||0});
+  q=clamp(q,0,100);
+  let km,rep,win=false;
+  if(misi){const m=MISSIONS[S.mission];win=q>=m.min;km=win?m.km+q+d*st.bonus_per_difficulty_km:st.base_payout_km*.3;rep=win?m.rep+q/5:5}
+  else if(ronda){km=25+q/4;rep=5+q/20}
+  else{km=(st.base_payout_km+st.bonus_per_difficulty_km*d)*(.5+q/100);rep=d*3+q/10}
+  km=Math.round(km*(has(3)?1.1:1)*(S.mic?1.15:1)+xk);rep=Math.round(rep*(has(4)?1.15:1)+xr);
+  S.km+=km;S.earned+=km;S.rep+=rep;S.har+=2;S.gigs++;S.qsum+=q;S.week++;
+  if(win&&++S.mission===MISSIONS.length){S.done=true;S.mission--}
+  fix();save();
+  const c=COMMENTS[q>=75?"top":q>=50?"mid":"low"];
+  view(card(`<h2>${misi?(win?"Misi berhasil! 🎉":"Misi belum lolos"):"Selesai manggung"}</h2><p>Ritme ${Math.round(rhythm)}/100<br>Kualitas penampilan <b>${q}</b>/100${misi?` (lolos ≥ ${MISSIONS[S.done||!win?S.mission:S.mission-1].min})`:""}</p><p><b>+${km} KM, +${rep} Reputasi, Harmoni +2</b></p><p>💬 “${c[rnd(c.length)]}”</p>${ev.map(e=>`<p>🎲 ${e.t}</p>`).join("")}${btn("home",S.done?"Lihat akhir cerita":"Lanjut")}`));
+}
+
+/* ===== AKSI ===== */
+const ACT={
+  bisu(v,b){muted=!muted;if(out)out.gain.value=muted?0:1;b.textContent=muted?"🔇 Bisu":"🔊 Suara"},
+  menu:title, home:()=>home(),
+  lanjut(){S=load();if(S)home()},
+  baru(v,b){if(load()&&!b.dataset.ok){b.dataset.ok=1;b.textContent="Ketuk lagi: timpa simpanan";return}pick=[];pickScreen()},
+  ulang(){pick=[];pickScreen()},
+  pilih(v){const i=+v,p=pick.indexOf(i);if(p>=0)pick.splice(p,1);else if(pick.length<3)pick.push(i);const y=scrollY;pickScreen();scrollTo(0,y)},
+  bentuk(){S={band:pick,km:150,rep:0,en:100,har:10,tek:0,week:1,mission:0,gigs:0,earned:0,qsum:0,senar:0,reed:0,mic:false,done:false};save();home()},
+  latih(){const h=has(1)?10:8,c=Math.round(30-avg(3)*1.5);S.km-=20;S.en-=c;S.har+=h;S.tek=Math.min(3,S.tek+.3);groove(8,.5);week(`🎼 Latihan kompak! Harmoni +${h}, Teknik naik, Energi −${c}.`)},
+  santai(){const h=has(1)?5:3;S.har+=h;S.tek=Math.min(3,S.tek+.1);groove(4,.7);week(`☕ Latihan santai di teras. Harmoni +${h}.`)},
+  rehat(){const e=Math.round(30+avg(3)*2);S.en+=e;week(`😴 Istirahat cukup. Energi +${e}.`)},
+  job(){
+    const m=MISSIONS[S.mission],c=costOf(STAGES[S.mission]),ok=x=>x?"✅":"❌";
+    view(card(`<h3>Pilih lagu</h3><select id="song" aria-label="Pilih lagu">${SONGS.map((s,i)=>`<option value="${i}">${s.title} (${s.tempo}, ${"★".repeat(s.difficulty)})</option>`).join("")}</select><small>Lagu sulit dibayar lebih mahal, tetapi kualitasnya lebih berat dijaga.</small>`)+
+    card(`<h3>Misi: ${m.n}</h3><p>${ok(S.har>=m.h)} Harmoni ${m.h}<br>${ok(S.rep>=m.r)} Reputasi ${m.r}<br>${ok(S.en>=c)} Energi ${c}<br>Lolos jika kualitas ≥ ${m.min}</p>${btn("gig","Mainkan Misi",`data-v="m" ${S.har>=m.h&&S.rep>=m.r&&S.en>=c?"":"disabled"}`)}`)+
+    card("<h3>Job lepas</h3>"+STAGES.map((s,i)=>`<p>${btn("gig",`${s.name}<br><small>${S.rep<s.unlock_reputation?"🔒 Reputasi "+s.unlock_reputation:`⚡${costOf(s)}, dasar ${s.base_payout_km} KM`}</small>`,`class="alt" data-v="${i}" ${S.rep>=s.unlock_reputation&&S.en>=costOf(s)?"":"disabled"}`)}</p>`).join("")+btn("gig","🏮 Manggung sukarela di Pos Ronda RT",'data-v="r"'))+
+    btn("home","Kembali",'class="alt"'));
+  },
+  gig(v){
+    G={type:v,song:SONGS[+document.getElementById("song").value]};
+    const name=v==="m"?MISSIONS[S.mission].n:v==="r"?"Pos Ronda RT":STAGES[+v].name;
+    view(card(`<h3>${name}</h3><p>🎵 ${G.song.title} (${G.song.tempo})</p><p>Setelah hitungan 4-3-2-1, ketuk setiap lampu besar menyala, 8 kali. Di laptop bisa pakai tombol Spasi.</p><div id="big">♪</div><div class="lamps">${"<i></i>".repeat(8)}</div>${btn("x","KETUK",'id="tap" disabled')}${btn("mulai","Mulai",'class="alt"')}`));
+  },
+  mulai(v,b){
+    b.remove();
+    const tap=document.getElementById("tap"),big=document.getElementById("big"),L=[...app.querySelectorAll(".lamps i")];
+    const bm={Pelan:750,Sedang:600,Cepat:480}[G.song.tempo],w=has(1)?1.25:1,hit=[];
+    tap.disabled=false;groove(12,bm/1000);
+    const t0=performance.now()+200;
+    onTap=()=>{
+      const now=performance.now(),j=Math.round((now-t0)/bm)-4;
+      if(j<0||j>7||hit[j]!==undefined)return;
+      const d=Math.abs(now-t0-(j+4)*bm);
+      hit[j]=d<90*w?100:d<180*w?60:0;
+      L[j].classList.add(hit[j]===100?"good":hit[j]?"ok":"bad");
+      tap.textContent=hit[j]===100?"Pas!":hit[j]?"Lumayan":"Meleset";
+    };
+    tap.onpointerdown=e=>{e.preventDefault();if(onTap)onTap()};
+    (function loop(){
+      const x=performance.now()-t0,k=Math.floor(x/bm);
+      big.classList.toggle("flash",k>=0&&x-k*bm<140);
+      big.textContent=k<0?"…":k<4?4-k:"♪";
+      L.forEach((l,i)=>l.classList.toggle("now",i===k-4));
+      if(x<11.6*bm)requestAnimationFrame(loop);
+      else{onTap=null;finish(hit.reduce((a,n)=>a+n,0)/8)}
+    })();
+  },
+  x(){},
+  toko(){
+    view(card(`<h3>Toko Alat Musik Dermaga</h3>Uangmu: <b>${S.km} KM</b>. Belanja memakai 1 minggu.`)+
+    GEAR.map(([id,n,p,d])=>card(`<b>${n}</b> (${p} KM)<br>${d}<p>${btn("beli",id==="mic"&&S.mic?"Sudah dimiliki":"Beli",`data-v="${id}" ${S.km<p||(id==="mic"&&S.mic)?"disabled":""}`)}</p>`)).join("")+btn("home","Kembali",'class="alt"'));
+  },
+  beli(v){const g=GEAR.find(x=>x[0]===v);S.km-=g[2];S[v]=v==="mic"?true:5;week(`🛒 ${g[1]} terpasang.`)}
+};
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-a]");
+  if(!b||b.disabled)return;
+  if(audio())tone(520,ac.currentTime,.07,"square",.04);
+  ACT[b.dataset.a](b.dataset.v,b);
+});
+document.addEventListener("keydown",e=>{if(e.code==="Space"&&onTap){e.preventDefault();if(!e.repeat)onTap()}});
+title();
+</script>
+</body>
+</html>
